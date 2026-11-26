@@ -1,0 +1,6 @@
+.nextflow*
+work/
+results/
+trace*.txt
+results-one/
+demo/one_sample.csv
