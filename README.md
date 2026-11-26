@@ -24,13 +24,18 @@ On the development Mac, the following command reuses the installed `genome_assem
 nextflow -c conf/existing-envs.config run . -profile test,conda -with-trace
 ```
 
-For a course reviewer or a fresh machine, let Nextflow create each environment from the versioned YAML files in `envs/`. First-time installation requires access to conda-forge and Bioconda.
+For need if conda is disabled container option is available.
+```bash
+nextflow -c conf/existing-envs.config run . -profile test,docker,aptainer -with-trace
+```
+
+For a fresh machine, let Nextflow create each environment from the versioned YAML files in `envs/`. First-time installation requires access to conda-forge and Bioconda.
 
 ```bash
 nextflow run . -profile test,conda -with-trace
 ```
 
-The `test` profile supplies the demo CSV and reference. The `conda` profile enables the software environments. The process definitions are shared by both commands.
+The `test` profile supplies the demo CSV and reference. The `conda` profile enables the software environments. The `docker` or `aptainer`/`singularity` profile enables instruments run from already prepared public containers (Docker, Singularity, Aptainer). The process definitions are shared by both commands.
 
 ## 3. Trace one sample through the code
 
@@ -39,11 +44,11 @@ The `test` profile supplies the demo CSV and reference. The `conda` profile enab
 | `main.nf` | Sample expansion in the Snakefile | Read the CSV, resolve the two files, and emit one tuple containing the sample ID, R1 and R2. |
 | `processes/trim.nf` | `trim` in `reads.smk` | fastp trims paired reads and writes per-sample HTML and JSON. The named `reads` output carries the ID and both trimmed mates downstream. |
 | `processes/assemble.nf` | `spades` in `assembly.smk` | SPAdes receives exactly one trimmed library per task. The toy run uses assembly-only mode and returns a sample-named contig FASTA. |
-| `processes/quast.nf` | `quast` in `assembly.smk` | One QUAST task compares all FASTAs against the shared reference. It reports statistics for contigs of at least 500 bp and also includes size-threshold counts. |
+| `processes/quast.nf` | `quast` in `assembly.smk` | One QUAST task compares all FASTAs against the shared reference, which is possible through .collect transformation. It reports statistics for contigs of at least 500 bp and also includes size-threshold counts. |
 
-Start with `TRIM`. Compare its `input:` tuple with the tuple built in `main.nf`, then compare its `output:` tuple with the input to `ASSEMBLE`. The sample ID travels with the files, even if another sample finishes first. `publishDir` copies reports to the results directory. Downstream processes consume the files through channels.
+The pipeline starts with `TRIM` process and ends with `QUAST` one. Each `input:` and `output:` tuples correspond the ones built in `main.nf` in the following chain: `TRIM` output goes as input to `ASSEMBLY` with output of the latter as input for `QUAST`. Collect provides opportunity of independent launch of all samples in-parallel so that the stash of one would not break the run of another one. `publishDir` copies reports to the results directory. Downstream processes consume the files through channels.
 
-Finally, find `collect` in `main.nf`. It waits for all assemblies, sorts the sample-named FASTAs by filename and emits a single list for QUAST. For two libraries, the trace should therefore show two trimming tasks, two assembly tasks and one assessment task.
+Noteworthy, `collect` in `main.nf` leads to the launch of `QUAST` only after all assemblies are obtined. The command inside it sorts the sample-named FASTAs by filename and emits a single list for QUAST. For instance, for two libraries, the whole pipeline trace should therefore show two trimming tasks, two assembly tasks and one assessment task.
 
 ## 4. Inspect the results
 
@@ -52,7 +57,7 @@ ls results/qc results/assemblies
 cat results/quast/report.tsv
 ```
 
-Open `results/qc/yeast_A.fastp.html` to compare read counts before and after filtering. Open `results/quast/report.html` to compare the assemblies. SPAdes assembles the reads de novo. Only QUAST receives the reference, so its genome fraction measures coverage of the supplied fragment.
+Open `results/qc/yeast_A.fastp.html` to compare read counts before and after filtering. Open `results/quast/report.html` to compare the assemblies. SPAdes assembles the reads de novo. Only QUAST receives the reference for quality estimation, so its genome fraction measures coverage of the supplied fragment.
 
 | Observed in the demo | yeast_A | yeast_B |
 | --- | ---: | ---: |
@@ -62,11 +67,11 @@ Open `results/qc/yeast_A.fastp.html` to compare read counts before and after fil
 | Reference covered (%) | 99.995 | 99.955 |
 | Misassemblies reported | 0 | 0 |
 
-Each sample has one retained contig, so its N50 equals its assembled length. For this exercise, reference coverage gives a more direct check of how much of the known fragment was recovered. Small differences can occur across software builds.
+Each sample has one retained contig, so its N50 equals its assembled length. For this exercise, reference coverage gives a more direct check of how much of the known fragment was recovered. However small differences can occur across software builds.
 
-## 5. Run the one-sample exercise and resume it
+## 5. One-sample exercise with resume
 
-Create a new sheet alongside the demo CSV so its relative paths continue to resolve. Give this run its own output directory. The following commands use the existing environments on the development Mac. For a fresh installation, omit `-c conf/existing-envs.config`.
+Create a new sheet alongside the demo CSV so its relative paths continue to resolve. Give this run its own output directory. The following commands use the existing environments on the development Mac. For a fresh installation, omit `-c conf/existing-envs.config`. Hereafter the behaviour with the only sample is described.
 
 ```bash
 head -n 2 demo/samples.csv > demo/one_sample.csv
@@ -78,9 +83,9 @@ nextflow -c conf/existing-envs.config run . -profile conda \
     --outdir results-one -resume
 ```
 
-The first command that runs Nextflow should execute three tasks and produce a QUAST report with one sample column. The repeated run should mark those tasks as cached. Keep `work/` and `.nextflow/` between runs so Nextflow can find the intermediates and cache metadata.
+The first command that runs Nextflow should execute three tasks and produce a QUAST report with one sample column. The repeated run should mark those tasks as cached. Keep `work/` and `.nextflow/` between runs so Nextflow can find the intermediates and cache metadata and resume mode is possible (without work directory nextflow would restart the whole pipeline).
 
-For your own yeast data, supply the same CSV columns (`sample,read1,read2`), the appropriate reference, and a new output directory. On a full genome, adjust the assembly memory and CPU request in `processes/assemble.nf` to suit the input. The exercise covers trimming, de novo assembly and assessment. Scaffolding, annotation, variant calling and comparative genomics belong to the larger project.
+For your own yeast data, supply the same CSV columns (`sample,read1,read2`), the appropriate reference, and a new output directory. On a full genome, adjust the assembly memory and CPU request in `processes/assemble.nf` to suit the input. The exercise covers trimming, de novo assembly and assessment. Scaffolding, annotation, variant calling and comparative genomics belong to the larger project, implemented with Snakemake, and is not public yet.
 
 ## Dependencies and attribution
 
